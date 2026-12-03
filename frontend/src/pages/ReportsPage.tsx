@@ -238,11 +238,14 @@ const ReportsPage = () => {
                   <div className="flex items-center gap-2 text-gray-500 mb-2">
                     <FileText size={16} />
                     <p className="text-xs font-semibold uppercase tracking-wide">
-                      GST Collected
+                      GST Payable
                     </p>
                   </div>
                   <p className="text-3xl font-bold text-gray-900">
                     ₹{(salesData.totalGst || 0).toFixed(2)}
+                  </p>
+                  <p className="text-[10px] text-gray-400 mt-1 font-medium">
+                    On cost price of medicines sold
                   </p>
                 </div>
               </div>

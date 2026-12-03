@@ -2,14 +2,15 @@ import { useState, useEffect, useRef } from "react"
 import type { KeyboardEvent } from "react"
 import { useInventoryStore } from "../store/inventoryStore"
 import type { Medicine } from "../types/inventory"
+import { PlusCircle } from "lucide-react"
 
 interface MedicineAutocompleteProps {
   onSelect: (medicine: Medicine) => void
+  onCreateNew?: (query: string) => void // NEW PROP
 }
 
-const MedicineAutocomplete = ({ onSelect }: MedicineAutocompleteProps) => {
+const MedicineAutocomplete = ({ onSelect, onCreateNew }: MedicineAutocompleteProps) => {
   const medicines = useInventoryStore((state) => state.medicines)
-  // Assumes your fetch method is named loadMedicines or fetchMedicines. Adjust if named differently.
   const loadMedicines = useInventoryStore((state) => (state as any).loadMedicines || (state as any).fetchMedicines)
   
   const [query, setQuery] = useState("")
@@ -17,14 +18,12 @@ const MedicineAutocomplete = ({ onSelect }: MedicineAutocompleteProps) => {
   const [selectedIndex, setSelectedIndex] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
 
-  // 1. Data Fix: Fetch inventory if it hasn't been loaded into the store yet
   useEffect(() => {
     if (medicines.length === 0 && typeof loadMedicines === 'function') {
       loadMedicines()
     }
   }, [medicines.length, loadMedicines])
 
-  // Optional: Auto-focus this input when it mounts (helps the continuous scanning loop)
   useEffect(() => {
     inputRef.current?.focus()
   }, [])
@@ -42,9 +41,19 @@ const MedicineAutocomplete = ({ onSelect }: MedicineAutocompleteProps) => {
     setSelectedIndex(0)
   }
 
-  // 2. Flow Fix: Full keyboard navigation to eliminate mouse clicks
   const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (!showSuggestions || suggestions.length === 0) return
+    if (!showSuggestions) return
+
+    if (suggestions.length === 0 && query.trim() !== "" && onCreateNew) {
+      if (e.key === "Enter") {
+        e.preventDefault()
+        onCreateNew(query.trim())
+        setShowSuggestions(false)
+      }
+      return
+    }
+
+    if (suggestions.length === 0) return
 
     if (e.key === "ArrowDown") {
       e.preventDefault()
@@ -75,7 +84,7 @@ const MedicineAutocomplete = ({ onSelect }: MedicineAutocompleteProps) => {
         onChange={(e) => { 
           setQuery(e.target.value)
           setShowSuggestions(true)
-          setSelectedIndex(0) // Reset highlight when typing changes
+          setSelectedIndex(0)
         }}
         onFocus={() => setShowSuggestions(true)}
         onBlur={() => setTimeout(() => setShowSuggestions(false), 150)}
@@ -84,7 +93,6 @@ const MedicineAutocomplete = ({ onSelect }: MedicineAutocompleteProps) => {
         className="w-full border border-gray-200 bg-white rounded-md px-3 py-2 text-sm focus:outline-none focus:border-[#0F4C3A] focus:ring-1 focus:ring-[#0F4C3A]"
       />
       
-      {/* 3. UI Fix: z-50 ensures the dropdown doesn't clip behind the dense table below */}
       {showSuggestions && suggestions.length > 0 && (
         <div className="absolute z-50 w-full bg-white border border-gray-200 rounded-md mt-1 shadow-xl max-h-56 overflow-y-auto">
           {suggestions.map((med, index) => (
@@ -104,9 +112,18 @@ const MedicineAutocomplete = ({ onSelect }: MedicineAutocompleteProps) => {
         </div>
       )}
       
-      {showSuggestions && query && suggestions.length === 0 && (
-        <div className="absolute z-50 w-full bg-white border border-gray-200 rounded-md mt-1 shadow-xl p-3 text-sm text-gray-500 font-medium">
-          No medicines found for "{query}"
+      {showSuggestions && query && suggestions.length === 0 && onCreateNew && (
+        <div
+          onClick={() => { onCreateNew(query.trim()); setShowSuggestions(false); }}
+          className="absolute z-50 w-full bg-white border border-gray-200 rounded-md mt-1 shadow-xl p-3 text-sm flex items-center gap-2 cursor-pointer hover:bg-green-50 group"
+        >
+          <div className="bg-green-100 text-green-700 p-1.5 rounded">
+            <PlusCircle size={16} />
+          </div>
+          <div>
+            <p className="font-bold text-gray-900">Add "{query}" to inventory</p>
+            <p className="text-[10px] text-gray-500 font-medium">Press Enter to quick-add</p>
+          </div>
         </div>
       )}
     </div>

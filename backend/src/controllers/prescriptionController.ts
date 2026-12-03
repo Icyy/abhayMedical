@@ -103,31 +103,70 @@ export const addPrescription = async (req: AuthRequest, res: Response) => {
       }
     }
 
-    // Calculate totals
+    // Calculate totals.
+    // The final price charged to the customer is always the MRP (less any
+    // discount). GST is never added on top of MRP - it is calculated on the
+    // purchase/cost price of the medicines sold and tracked separately for
+    // the monthly GST report.
     let subTotal = 0;
     let gstAmount = 0;
+    const discountPercent = Number(discount) || 0;
+    const stockDeductions: { batchId: string; quantity: number }[] = [];
+    const allocatedByBatch = new Map<string, number>();
 
     for (const item of items) {
       const medicine = await prisma.medicine.findUnique({
         where: { id: item.medicineId },
       });
-      if (medicine) {
-        const lineTotal = (item.price || 0) * item.quantity; // item.price not item.pricePerUnit
-        const lineGst = lineTotal * (medicine.gstPercent / 100);
-        subTotal += lineTotal;
-        gstAmount += lineGst;
+      if (!medicine) continue;
+
+      const lineTotal = (item.price || 0) * item.quantity; // item.price not item.pricePerUnit
+      subTotal += lineTotal;
+
+      // FIFO cost of goods sold for this line. Batches are consumed oldest
+      // expiry first, matching the stock deduction applied after the sale.
+      const batches = await prisma.medicineBatch.findMany({
+        where: { medicineId: item.medicineId, stockUnits: { gt: 0 } },
+        orderBy: { expiryDate: "asc" },
+      });
+
+      const unitsPerPack = medicine.unitsPerPack || 1;
+      let remaining = item.quantity;
+      let lineCost = 0;
+
+      for (const batch of batches) {
+        if (remaining <= 0) break;
+
+        const alreadyAllocated = allocatedByBatch.get(batch.id) || 0;
+        const available = batch.stockUnits - alreadyAllocated;
+        if (available <= 0) continue;
+
+        const deduct = Math.min(available, remaining);
+        // purchasePrice is stored per pack, so convert it to a per-base-unit
+        // cost before applying it to the quantity being sold.
+        lineCost += (batch.purchasePrice / unitsPerPack) * deduct;
+        allocatedByBatch.set(batch.id, alreadyAllocated + deduct);
+        stockDeductions.push({ batchId: batch.id, quantity: deduct });
+        remaining -= deduct;
       }
+
+      gstAmount += lineCost * ((medicine.gstPercent || 0) / 100);
     }
 
-    const discountedSubTotal = subTotal - (subTotal * discount) / 100;
-    const total = discountedSubTotal + gstAmount;
+    const round2 = (value: number) => Math.round(value * 100) / 100;
+    gstAmount = round2(gstAmount);
+
+    const discountedSubTotal =
+      subTotal - (subTotal * discountPercent) / 100;
+    // MRP (after discount) is the final price - GST on cost is not added here.
+    const total = round2(discountedSubTotal);
 
     const prescription = await prisma.prescription.create({
       data: {
         customerId: customer.id,
         doctorName,
         notes,
-        discount,
+        discount: discountPercent,
         subTotal,
         gstAmount,
         total,
@@ -147,22 +186,12 @@ export const addPrescription = async (req: AuthRequest, res: Response) => {
       },
     });
 
-    // FIFO stock deduction across batches
-    for (const item of items) {
-      const batches = await prisma.medicineBatch.findMany({
-        where: { medicineId: item.medicineId, stockUnits: { gt: 0 } },
-        orderBy: { expiryDate: "asc" },
+    // Apply the FIFO stock deductions calculated above
+    for (const deduction of stockDeductions) {
+      await prisma.medicineBatch.update({
+        where: { id: deduction.batchId },
+        data: { stockUnits: { decrement: deduction.quantity } },
       });
-      let remaining = item.quantity;
-      for (const batch of batches) {
-        if (remaining <= 0) break;
-        const deduct = Math.min(batch.stockUnits, remaining);
-        await prisma.medicineBatch.update({
-          where: { id: batch.id },
-          data: { stockUnits: batch.stockUnits - deduct },
-        });
-        remaining -= deduct;
-      }
     }
 
     res.status(201).json(prescription);

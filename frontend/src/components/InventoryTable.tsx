@@ -87,7 +87,7 @@ export const InventoryTable = ({ medicines, removeMedicine }: InventoryTableProp
                 </td>
                 <td className="px-5 py-4 text-right">
                   <div className="text-sm font-bold text-gray-900">₹{(med.mrp || 0).toFixed(2)}</div>
-                  {med.unitsPerPack > 1 && (
+                  {med.unitsPerPack > 1 && med.packType?.toLowerCase() !== 'bottle' && (
                     <div className="text-[10px] font-medium text-gray-400 mt-0.5">₹{((med.mrp || 0) / med.unitsPerPack).toFixed(2)} / base</div>
                   )}
                 </td>

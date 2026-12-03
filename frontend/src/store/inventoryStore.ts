@@ -21,7 +21,7 @@ interface InventoryStore {
     category?: string;
     status?: string;
   }) => Promise<void>;
-  addMedicine: (medicine: MedicinePayload) => Promise<void>;
+  addMedicine: (medicine: MedicinePayload) => Promise<Medicine | void>;
   removeMedicine: (id: string) => Promise<void>;
   updateMedicineStatus: (
     id: string,
@@ -59,6 +59,7 @@ export const useInventoryStore = create<InventoryStore>((set) => ({
       medicines: [newMedicine, ...state.medicines],
       total: state.total + 1,
     }));
+    return newMedicine;
   },
 
   removeMedicine: async (id) => {

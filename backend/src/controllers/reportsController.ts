@@ -99,6 +99,8 @@ export const getSalesReport = async (req: AuthRequest, res: Response) => {
       (sum: number, p: any) => sum + (p.total || 0),
       0,
     );
+    // gstAmount is stored at sale time as GST on the purchase/cost price of
+    // the medicines sold (not on MRP), so this is the monthly GST payable.
     const totalGst = prescriptions.reduce(
       (sum: number, p: any) => sum + (p.gstAmount || 0),
       0,

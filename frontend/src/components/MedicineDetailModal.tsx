@@ -29,6 +29,10 @@ const MedicineDetailModal = ({
   //     ? `${Math.floor(medicine.stock)} ${medicine.packType}s × ${medicine.unitsPerPack} units`
   //     : null;
 
+  // Liquid medicines (syrups) are sold per bottle - a per-unit/per-ml MRP
+  // does not apply to them.
+  const isBottle = medicine.packType?.toLowerCase() === "bottle";
+
   return (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
       <div className="bg-white rounded-lg p-6 max-w-md w-full max-h-[90vh] overflow-y-auto">
@@ -86,7 +90,7 @@ const MedicineDetailModal = ({
             </p>
             <p className="text-sm text-gray-900">₹{medicine.mrp.toFixed(2)}</p>
           </div>
-          {medicine.unitsPerPack > 1 && (
+          {medicine.unitsPerPack > 1 && !isBottle && (
             <div className="flex flex-col gap-0.5">
               <p className="text-xs text-[#8A8678]">MRP per unit</p>
               <p className="text-sm text-gray-900">
@@ -150,7 +154,7 @@ const MedicineDetailModal = ({
                           <span className="text-gray-700">
                             ₹{batch.purchasePrice.toFixed(2)}/
                             {medicine.packType}
-                            {medicine.unitsPerPack > 1 && (
+                            {medicine.unitsPerPack > 1 && !isBottle && (
                               <span className="text-[#8A8678] ml-1">
                                 (₹
                                 {(

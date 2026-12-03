@@ -63,12 +63,6 @@ const InvoiceModal = ({ prescription, onClose }: InvoiceModalProps) => {
               <span className="text-green-700">-₹{safe((prescription.subTotal || 0) * (prescription.discount || 0) / 100)}</span>
             </div>
           )}
-          {(prescription.gstAmount || 0) > 0 && (
-            <div className="flex justify-between text-sm">
-              <span className="text-[#8A8678]">GST</span>
-              <span>₹{safe(prescription.gstAmount)}</span>
-            </div>
-          )}
           <div className="flex justify-between text-base font-medium mt-1 pt-2 border-t border-gray-100">
             <span>Total</span>
             <span>₹{safe(prescription.total)}</span>

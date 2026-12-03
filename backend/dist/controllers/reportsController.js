@@ -87,14 +87,21 @@ const getSalesReport = async (req, res) => {
             }),
         ]);
         const totalRevenue = prescriptions.reduce((sum, p) => sum + (p.total || 0), 0);
+        // gstAmount is stored at sale time as GST on the purchase/cost price of
+        // the medicines sold (not on MRP), so this is the monthly GST payable.
         const totalGst = prescriptions.reduce((sum, p) => sum + (p.gstAmount || 0), 0);
+        // 1. UPDATE: Add packType and unitsPerPack to the TypeScript type
         const medicineRevenue = {};
         prescriptions.forEach((p) => {
             p.items.forEach((item) => {
                 const name = item.medicine?.name || "Unknown";
                 const price = item.pricePerUnit || item.price || 0;
+                // 2. UPDATE: Extract pack properties from the included medicine model
+                const packType = item.medicine?.packType || "unit";
+                const unitsPerPack = item.medicine?.unitsPerPack || 1;
                 if (!medicineRevenue[name]) {
-                    medicineRevenue[name] = { name, quantity: 0, revenue: 0 };
+                    // 3. UPDATE: Initialize with the new properties
+                    medicineRevenue[name] = { name, quantity: 0, revenue: 0, packType, unitsPerPack };
                 }
                 medicineRevenue[name].quantity += item.quantity;
                 medicineRevenue[name].revenue += price * item.quantity;
