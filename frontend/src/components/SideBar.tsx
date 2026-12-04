@@ -80,7 +80,7 @@ const SideBar = () => {
   return (
     <>
       {/* Desktop sidebar */}
-      <div className="hidden md:flex w-60 bg-[#0F4C3A] flex-col p-3.5">
+      <div className="hidden md:flex w-60 shrink-0 h-screen overflow-y-auto bg-[#0F4C3A] flex-col p-3.5">
         <div className="flex items-center gap-2 px-2 pb-5">
           <div className="w-7 h-7 rounded-md bg-[#F7F5F0] flex items-center justify-center text-[#0F4C3A] flex-shrink-0">
             <Plus size={16} strokeWidth={2.5} />

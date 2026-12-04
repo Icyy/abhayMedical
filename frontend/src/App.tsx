@@ -14,9 +14,9 @@ import ReportsPage from "./pages/ReportsPage";
 const App = () => {
   return (
     <BrowserRouter>
-      <div className="flex min-h-screen">
+      <div className="flex h-screen overflow-hidden">
         <SideBar />
-        <div className="flex-1 pb-20 md:pb-0 min-w-0">
+        <div className="flex-1 overflow-y-auto pb-20 md:pb-0 min-w-0">
           <Routes>
             <Route path="/inventory" element={<ProtectedRoute><InventoryPage /></ProtectedRoute>} />
             <Route path="/login" element={<LoginPage />} />
