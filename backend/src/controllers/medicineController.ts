@@ -13,7 +13,12 @@ export const getMedicines = async (req: AuthRequest, res: Response) => {
     const status = qs(req.query.status);
 
     const where: any = {};
-    if (search) where.name = { contains: search, mode: "insensitive" };
+    if (search) {
+      where.OR = [
+        { name: { contains: search, mode: "insensitive" } },
+        { barcode: { contains: search } },
+      ];
+    }
     if (category) where.category = category;
 
     const [medicines, total] = await Promise.all([
@@ -75,10 +80,39 @@ export const getMedicines = async (req: AuthRequest, res: Response) => {
   }
 };
 
+export const getMedicineByBarcode = async (
+  req: AuthRequest,
+  res: Response,
+) => {
+  try {
+    const { barcode } = req.params;
+
+    if (typeof barcode !== "string" || !barcode.trim()) {
+      return res.status(400).json({ error: "Barcode is required" });
+    }
+
+    const medicine = await prisma.medicine.findUnique({
+      where: { barcode: barcode.trim() },
+      include: { batches: { orderBy: { createdAt: "desc" } } },
+    });
+
+    if (!medicine) {
+      return res
+        .status(404)
+        .json({ error: "No medicine found for this barcode" });
+    }
+
+    res.json(enrichMedicine(medicine));
+  } catch (error) {
+    res.status(500).json({ error: "Failed to look up barcode" });
+  }
+};
+
 export const addMedicine = async (req: AuthRequest, res: Response) => {
   try {
     const {
       name,
+      barcode,
       unit,
       packType,
       unitsPerPack,
@@ -93,11 +127,35 @@ export const addMedicine = async (req: AuthRequest, res: Response) => {
       supplierId,
     } = req.body;
 
-    // Check if medicine already exists by name
-    let medicine = await prisma.medicine.findFirst({
-      where: { name: { equals: name, mode: "insensitive" } },
-      include: { batches: true },
-    });
+    const barcodeValue =
+      typeof barcode === "string" && barcode.trim() ? barcode.trim() : null;
+
+    // A barcode identifies a product, so prefer matching by barcode first.
+    let medicine = barcodeValue
+      ? await prisma.medicine.findUnique({
+          where: { barcode: barcodeValue },
+          include: { batches: true },
+        })
+      : null;
+
+    // Fall back to matching by name if the barcode is new.
+    if (!medicine) {
+      medicine = await prisma.medicine.findFirst({
+        where: { name: { equals: name, mode: "insensitive" } },
+        include: { batches: true },
+      });
+    }
+
+    if (medicine && barcodeValue) {
+      const barcodeOwner = await prisma.medicine.findUnique({
+        where: { barcode: barcodeValue },
+      });
+      if (barcodeOwner && barcodeOwner.id !== medicine.id) {
+        return res.status(400).json({
+          error: `Barcode ${barcodeValue} is already assigned to ${barcodeOwner.name}`,
+        });
+      }
+    }
 
     if (medicine) {
       // Medicine exists - just add a new batch
@@ -125,7 +183,14 @@ export const addMedicine = async (req: AuthRequest, res: Response) => {
       // Update medicine details if provided (mrp may have changed)
       medicine = await prisma.medicine.update({
         where: { id: medicine.id },
-        data: { mrp, gstPercent, packType, unitsPerPack, category },
+        data: {
+          mrp,
+          gstPercent,
+          packType,
+          unitsPerPack,
+          category,
+          ...(barcodeValue ? { barcode: barcodeValue } : {}),
+        },
         include: { batches: true },
       });
     } else {
@@ -133,6 +198,7 @@ export const addMedicine = async (req: AuthRequest, res: Response) => {
       medicine = await prisma.medicine.create({
         data: {
           name,
+          barcode: barcodeValue,
           unit,
           packType: packType || "strip",
           unitsPerPack: unitsPerPack || 1,
@@ -161,7 +227,10 @@ export const addMedicine = async (req: AuthRequest, res: Response) => {
     res.status(201).json(enrichMedicine(medicine));
   } catch (error: any) {
     if (error.code === "P2002") {
-      return res.status(400).json({ error: "Batch number already exists" });
+      const target = Array.isArray(error.meta?.target)
+        ? error.meta.target.join(", ")
+        : "value";
+      return res.status(400).json({ error: `${target} already exists` });
     }
     res.status(500).json({ error: "Failed to add medicine" });
   }
@@ -221,15 +290,34 @@ export const deleteMedicine = async (req: AuthRequest, res: Response) => {
 export const updateMedicine = async (req: AuthRequest, res: Response) => {
   try {
     const { id } = req.params;
-    const { name, unit, packType, unitsPerPack, category, gstPercent, mrp } =
-      req.body;
+    const {
+      name,
+      barcode,
+      unit,
+      packType,
+      unitsPerPack,
+      category,
+      gstPercent,
+      mrp,
+    } = req.body;
 
     if (typeof id !== "string") {
       return res.status(400).json({ error: "Invalid medicine ID format" });
     }
     const medicine = await prisma.medicine.update({
       where: { id },
-      data: { name, unit, packType, unitsPerPack, category, gstPercent, mrp },
+      data: {
+        name,
+        unit,
+        packType,
+        unitsPerPack,
+        category,
+        gstPercent,
+        mrp,
+        ...(barcode !== undefined
+          ? { barcode: barcode ? String(barcode).trim() : null }
+          : {}),
+      },
       include: { batches: true },
     });
 

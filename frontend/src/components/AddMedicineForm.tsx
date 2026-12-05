@@ -1,7 +1,11 @@
 import { useForm } from "react-hook-form";
-import { useState } from "react";
+import { lazy, Suspense, useRef, useState } from "react";
+import { ScanBarcode } from "lucide-react";
 import type { Medicine, MedicinePayload } from "../types/inventory";
 import SimpleDateInput from "./SimpleDateInput";
+import { fetchMedicineByBarcode } from "../services/medicineService";
+
+const BarcodeScannerModal = lazy(() => import("./BarcodeScannerModal"));
 
 interface AddMedicineFormProps {
   onSubmit: (medicine: MedicinePayload) => Promise<void>;
@@ -9,6 +13,7 @@ interface AddMedicineFormProps {
 
 type MedicineFormData = {
   name: string;
+  barcode: string;
   unit: string;
   packType: string;
   unitsPerPack: number;
@@ -35,22 +40,31 @@ const generateBatchNumber = () => `BX${Date.now()}`;
 const AddMedicineForm = ({ onSubmit }: AddMedicineFormProps) => {
   const [mfgDate, setMfgDate] = useState("");
   const [expDate, setExpDate] = useState("");
+  const [showScanner, setShowScanner] = useState(false);
+  const [scanMessage, setScanMessage] = useState<{
+    type: "found" | "new" | "error";
+    text: string;
+  } | null>(null);
+  const batchRef = useRef<HTMLInputElement>(null);
 
-  const { register, handleSubmit, reset, watch, formState: { errors } } = useForm<MedicineFormData>({
-    defaultValues: { packType: "strip", unitsPerPack: 10, category: "ALLOPATHIC", gstPercent: 12, mrp: 0, purchasePrice: 0, stockUnits: 0, unit: "units" },
+  const { register, handleSubmit, reset, setValue, watch, formState: { errors } } = useForm<MedicineFormData>({
+    defaultValues: { barcode: "", packType: "strip", unitsPerPack: 10, category: "ALLOPATHIC", gstPercent: 12, mrp: 0, purchasePrice: 0, stockUnits: 0, unit: "units" },
   });
 
+  const batchField = register("batchNumber");
   const packType = watch("packType");
   const unitsPerPack = watch("unitsPerPack") || 1;
   const mrp = watch("mrp") || 0;
   const stockUnits = watch("stockUnits") || 0;
   const purchasePrice = watch("purchasePrice") || 0;
 
-  const getUnitName = () => {
-    if (packType === "bottle" || packType === "vial") return "ml";
-    if (packType === "strip") return "tablet";
+  const getUnitForPack = (type: string) => {
+    if (type === "bottle" || type === "vial") return "ml";
+    if (type === "strip") return "tablet";
     return "unit";
   };
+
+  const getUnitName = () => getUnitForPack(packType);
 
   const getPackLabel = () => PACK_TYPES.find((p) => p.value === packType)?.label.split(" ")[0].toLowerCase() || "pack";
 
@@ -58,9 +72,68 @@ const AddMedicineForm = ({ onSubmit }: AddMedicineFormProps) => {
   const totalUnitsPreview = packCount * unitsPerPack;
   const margin = purchasePrice > 0 ? (((mrp - purchasePrice) / mrp) * 100).toFixed(1) : null;
 
+  const handleBarcodeDetected = async (code: string) => {
+    setShowScanner(false);
+    setScanMessage(null);
+    setValue("barcode", code, { shouldDirty: true, shouldValidate: true });
+
+    try {
+      const found = await fetchMedicineByBarcode(code);
+
+      setValue("name", found.name, { shouldDirty: true, shouldValidate: true });
+      setValue("unit", found.unit || getUnitForPack(found.packType), {
+        shouldDirty: true,
+      });
+      setValue("packType", found.packType, { shouldDirty: true });
+      setValue("unitsPerPack", found.unitsPerPack || 1, {
+        shouldDirty: true,
+      });
+      setValue("category", found.category, { shouldDirty: true });
+      setValue("gstPercent", found.gstPercent ?? 0, { shouldDirty: true });
+      setValue("mrp", found.mrp ?? 0, { shouldDirty: true });
+
+      const latestBatch = found.batches?.[0];
+      if (latestBatch?.purchasePrice) {
+        setValue("purchasePrice", latestBatch.purchasePrice, {
+          shouldDirty: true,
+        });
+      }
+
+      setScanMessage({
+        type: "found",
+        text: `Existing product found: ${found.name}. Details filled - add the new batch and quantity.`,
+      });
+    } catch (err: any) {
+      const message = String(err?.message || "");
+      if (message.toLowerCase().includes("no medicine found")) {
+        setScanMessage({
+          type: "new",
+          text: "New barcode captured. Fill in the medicine details to add it.",
+        });
+      } else {
+        setScanMessage({
+          type: "error",
+          text:
+            message ||
+            "Could not look up this barcode. You can still fill in the details manually.",
+        });
+      }
+    }
+
+    setTimeout(() => batchRef.current?.focus(), 150);
+  };
+
+  const handleBarcodeKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    const code = e.currentTarget.value.trim();
+    if (code) handleBarcodeDetected(code);
+  };
+
   const onFormSubmit = async (data: MedicineFormData) => {
     const payload: MedicinePayload = {
       name: data.name,
+      barcode: data.barcode.trim() || undefined,
       unit: data.unit || getUnitName(),
       packType: data.packType,
       unitsPerPack: data.unitsPerPack || 1,
@@ -77,10 +150,48 @@ const AddMedicineForm = ({ onSubmit }: AddMedicineFormProps) => {
     reset();
     setMfgDate("");
     setExpDate("");
+    setScanMessage(null);
   };
 
   return (
     <div className="flex flex-col gap-6">
+      <div className="bg-[#0F4C3A]/5 border border-[#0F4C3A]/15 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center gap-3">
+        <div className="flex items-center gap-3 flex-1 min-w-0">
+          <div className="bg-[#0F4C3A] text-white p-2.5 rounded-lg shrink-0">
+            <ScanBarcode size={20} />
+          </div>
+          <div className="min-w-0">
+            <p className="text-sm font-bold text-gray-900">
+              Scan the pack barcode
+            </p>
+            <p className="text-xs text-gray-500">
+              Auto-fills the medicine name, MRP, GST and pack details.
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => setShowScanner(true)}
+          className="flex items-center justify-center gap-2 bg-[#0F4C3A] text-white px-4 py-2.5 rounded-lg text-sm font-bold hover:bg-[#0c3b2d] shadow-sm transition-colors active:scale-95 shrink-0"
+        >
+          <ScanBarcode size={16} /> Scan pack
+        </button>
+      </div>
+
+      {scanMessage && (
+        <div
+          className={`rounded-lg border px-4 py-3 text-sm font-medium ${
+            scanMessage.type === "found"
+              ? "bg-green-50 border-green-200 text-green-800"
+              : scanMessage.type === "new"
+                ? "bg-blue-50 border-blue-200 text-blue-800"
+                : "bg-amber-50 border-amber-200 text-amber-800"
+          }`}
+        >
+          {scanMessage.text}
+        </div>
+      )}
+
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {/* Left Col: Basic Details */}
         <div className="bg-gray-50/50 p-4 rounded-xl border border-gray-100">
@@ -90,6 +201,25 @@ const AddMedicineForm = ({ onSubmit }: AddMedicineFormProps) => {
               <label className="text-xs font-semibold text-gray-700 block mb-1">Product Name</label>
               <input {...register("name", { required: "Name is required" })} placeholder="e.g. Paracetamol 500mg" className="w-full border border-gray-200 rounded-lg px-3 py-2.5 text-sm focus:border-[#0F4C3A] outline-none shadow-sm" />
               {errors.name && <p className="text-red-500 text-[10px] mt-1 font-bold">{errors.name.message}</p>}
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-gray-700 block mb-1">Barcode / GTIN (Optional)</label>
+              <div className="flex gap-2">
+                <input
+                  {...register("barcode")}
+                  onKeyDown={handleBarcodeKeyDown}
+                  placeholder="Scan or type barcode"
+                  className="flex-1 min-w-0 border border-gray-200 rounded-lg px-3 py-2.5 text-sm font-mono focus:border-[#0F4C3A] outline-none shadow-sm"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowScanner(true)}
+                  className="shrink-0 border border-[#0F4C3A]/20 bg-[#0F4C3A]/5 text-[#0F4C3A] px-3 rounded-lg hover:bg-[#0F4C3A]/10 transition-colors"
+                  aria-label="Scan barcode"
+                >
+                  <ScanBarcode size={18} />
+                </button>
+              </div>
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
@@ -149,7 +279,15 @@ const AddMedicineForm = ({ onSubmit }: AddMedicineFormProps) => {
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="text-xs font-semibold text-gray-700 block mb-1">Batch No. (Optional)</label>
-                <input {...register("batchNumber")} placeholder="Auto-generated" className="w-full border border-gray-200 rounded-lg px-3 py-2.5 text-sm focus:border-[#0F4C3A] outline-none shadow-sm" />
+                <input
+                  {...batchField}
+                  ref={(el) => {
+                    batchField.ref(el);
+                    batchRef.current = el;
+                  }}
+                  placeholder="Auto-generated"
+                  className="w-full border border-gray-200 rounded-lg px-3 py-2.5 text-sm focus:border-[#0F4C3A] outline-none shadow-sm"
+                />
               </div>
               <div>
                 <label className="text-xs font-semibold text-gray-700 block mb-1">Packs Received</label>
@@ -178,6 +316,21 @@ const AddMedicineForm = ({ onSubmit }: AddMedicineFormProps) => {
           Save Product
         </button>
       </div>
+
+      {showScanner && (
+        <Suspense
+          fallback={
+            <div className="fixed inset-0 z-[100] bg-black/70 flex items-center justify-center text-white text-sm font-medium">
+              Loading scanner...
+            </div>
+          }
+        >
+          <BarcodeScannerModal
+            onDetected={handleBarcodeDetected}
+            onClose={() => setShowScanner(false)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };

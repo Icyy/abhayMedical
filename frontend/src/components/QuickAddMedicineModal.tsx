@@ -7,13 +7,15 @@ import type { Medicine, MedicinePayload } from "../types/inventory"
 import { useToast } from "./toast"
 
 interface QuickAddModalProps {
-  initialName: string
+  initialName?: string
+  initialBarcode?: string
   onClose: () => void
   onSuccess: (medicine: Medicine) => void
 }
 
 type QuickFormData = {
   name: string
+  barcode: string
   packType: string
   unitsPerPack: number
   gstPercent: number
@@ -21,14 +23,15 @@ type QuickFormData = {
   stockUnits: number
 }
 
-const QuickAddMedicineModal = ({ initialName, onClose, onSuccess }: QuickAddModalProps) => {
+const QuickAddMedicineModal = ({ initialName, initialBarcode, onClose, onSuccess }: QuickAddModalProps) => {
   const addMedicine = useInventoryStore((state) => state.addMedicine)
   const { error: toastError } = useToast()
   const [isSubmitting, setIsSubmitting] = useState(false)
 
   const { register, handleSubmit, watch } = useForm<QuickFormData>({
     defaultValues: {
-      name: initialName,
+      name: initialName || "",
+      barcode: initialBarcode || "",
       packType: "strip",
       unitsPerPack: 10,
       gstPercent: 12,
@@ -45,6 +48,7 @@ const QuickAddMedicineModal = ({ initialName, onClose, onSuccess }: QuickAddModa
     try {
       const payload: MedicinePayload = {
         name: data.name,
+        barcode: data.barcode.trim() || undefined,
         unit: packType === "bottle" ? "ml" : packType === "strip" ? "tablet" : "unit",
         packType: data.packType,
         unitsPerPack: data.unitsPerPack || 1,
@@ -87,6 +91,12 @@ const QuickAddMedicineModal = ({ initialName, onClose, onSuccess }: QuickAddModa
           <div>
             <label className="text-xs font-bold text-gray-700 block mb-1">Product Name</label>
             <input {...register("name", { required: true })} autoFocus className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold focus:border-[#0F4C3A] outline-none shadow-sm" />
+          </div>
+
+          <div>
+            <label className="text-xs font-bold text-gray-700 block mb-1">Barcode / GTIN (Optional)</label>
+            <input {...register("barcode")} inputMode="numeric" placeholder="Scan or type barcode" className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm font-mono focus:border-[#0F4C3A] outline-none shadow-sm" />
+            <p className="text-[10px] text-gray-400 mt-1">Saved so the next scan finds this medicine instantly.</p>
           </div>
 
           <div className="grid grid-cols-2 gap-4">

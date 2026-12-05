@@ -13,6 +13,7 @@ export interface MedicineBatch {
 export interface Medicine {
   id: string
   name: string
+  barcode?: string | null
   unit: string
   packType: string
   unitsPerPack: number

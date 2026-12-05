@@ -24,6 +24,10 @@ export const fetchMedicines = (params?: {
   return apiRequest(`/medicines?${query.toString()}`)
 }
 
+export const fetchMedicineByBarcode = (barcode: string): Promise<Medicine> => {
+  return apiRequest(`/medicines/barcode/${encodeURIComponent(barcode)}`)
+}
+
 export const createMedicine = (medicine: MedicinePayload): Promise<Medicine> => {
   return apiRequest('/medicines', {
     method: 'POST',

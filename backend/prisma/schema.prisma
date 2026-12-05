@@ -18,6 +18,7 @@ model User {
 model Medicine {
   id            String            @id @default(uuid())
   name          String            @unique
+  barcode       String?           @unique
   unit          String
   packType      String            @default("strip")
   unitsPerPack  Int               @default(1)

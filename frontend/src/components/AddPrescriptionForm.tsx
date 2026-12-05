@@ -1,10 +1,14 @@
-import { useState, useRef, useEffect } from "react";
+import { lazy, Suspense, useState, useRef, useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { usePrescriptionStore } from "../store/prescriptionStore";
 import MedicineAutocomplete from "./MedicineAutocomplete";
 import type { Medicine } from "../types/inventory";
 import { apiRequest } from "../services/api";
+import { fetchMedicineByBarcode } from "../services/medicineService";
 import QuickAddMedicineModal from "./QuickAddMedicineModal";
+import { ScanBarcode } from "lucide-react";
+
+const BarcodeScannerModal = lazy(() => import("./BarcodeScannerModal"));
 
 interface SelectedMedicine {
   medicineId: string;
@@ -53,7 +57,12 @@ const AddPrescriptionForm = () => {
   const [autocompleteKey, setAutocompleteKey] = useState(0);
   const [isLookingUp, setIsLookingUp] = useState(false);
   const [customerFound, setCustomerFound] = useState(false);
-  const [quickAddName, setQuickAddName] = useState<string | null>(null);
+  const [quickAdd, setQuickAdd] = useState<{
+    name: string;
+    barcode?: string;
+  } | null>(null);
+  const [showScanner, setShowScanner] = useState(false);
+  const [scanError, setScanError] = useState("");
 
   // Default to Walk-in for faster counter checkout
   const [isWalkIn, setIsWalkIn] = useState(true);
@@ -123,7 +132,8 @@ const AddPrescriptionForm = () => {
   };
 
   const handleQuickAddSuccess = (newMedicine: Medicine) => {
-    setQuickAddName(null);
+    setQuickAdd(null);
+    setScanError("");
 
     // Instantly select the newly created medicine into the pending cart slot
     setPendingMedicine(newMedicine);
@@ -139,6 +149,26 @@ const AddPrescriptionForm = () => {
     setPendingMedicine(medicine);
     setSellAsPackOf(medicine.unitsPerPack > 1 ? medicine.unitsPerPack : 1); // Default to full strip/bottle if applicable
     setTimeout(() => qtyRef.current?.focus(), 10);
+  };
+
+  const handleBarcodeDetected = async (code: string) => {
+    setShowScanner(false);
+    setScanError("");
+
+    try {
+      const medicine = await fetchMedicineByBarcode(code);
+      handleMedicineSelect(medicine);
+    } catch (err: any) {
+      const message = String(err?.message || "");
+      if (message.toLowerCase().includes("no medicine found")) {
+        setQuickAdd({ name: "", barcode: code });
+        setScanError(
+          "New barcode scanned. Add the medicine details to continue.",
+        );
+      } else {
+        setScanError(message || "Could not look up this barcode.");
+      }
+    }
   };
 
   const handleAddToList = () => {
@@ -313,12 +343,24 @@ const AddPrescriptionForm = () => {
       {/* Barcode/Item Entry Area */}
       <div className="bg-[#F7F5F0] border border-[#E8E4D9] rounded-lg p-3 mb-4">
         <div className="flex flex-col sm:flex-row gap-2" ref={wrapperRef}>
-          <div className="flex-1">
-            <MedicineAutocomplete
-              key={autocompleteKey}
-              onSelect={handleMedicineSelect}
-              onCreateNew={(name) => setQuickAddName(name)}
-            />
+          <div className="flex-1 flex gap-2 min-w-0">
+            <div className="flex-1 min-w-0">
+              <MedicineAutocomplete
+                key={autocompleteKey}
+                onSelect={handleMedicineSelect}
+                onCreateNew={(name) => setQuickAdd({ name })}
+                onBarcodeScan={handleBarcodeDetected}
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowScanner(true)}
+              className="shrink-0 border border-[#0F4C3A]/20 bg-white text-[#0F4C3A] px-3 rounded-md hover:bg-[#0F4C3A]/5 transition-colors"
+              aria-label="Scan medicine barcode"
+              title="Scan barcode"
+            >
+              <ScanBarcode size={18} />
+            </button>
           </div>
 
           <div className="flex gap-2">
@@ -373,6 +415,11 @@ const AddPrescriptionForm = () => {
         {medicineError && (
           <p className="text-red-500 text-[11px] mt-1 font-medium">
             {medicineError}
+          </p>
+        )}
+        {scanError && (
+          <p className="text-amber-700 text-[11px] mt-1 font-medium">
+            {scanError}
           </p>
         )}
       </div>
@@ -463,12 +510,28 @@ const AddPrescriptionForm = () => {
         {isWalkIn ? "Complete Cash Sale (Enter)" : "Save Delivery Order"}
       </button>
 
-      {quickAddName && (
+      {quickAdd && (
         <QuickAddMedicineModal
-          initialName={quickAddName}
-          onClose={() => setQuickAddName(null)}
+          initialName={quickAdd.name}
+          initialBarcode={quickAdd.barcode}
+          onClose={() => setQuickAdd(null)}
           onSuccess={handleQuickAddSuccess}
         />
+      )}
+
+      {showScanner && (
+        <Suspense
+          fallback={
+            <div className="fixed inset-0 z-[100] bg-black/70 flex items-center justify-center text-white text-sm font-medium">
+              Loading scanner...
+            </div>
+          }
+        >
+          <BarcodeScannerModal
+            onDetected={handleBarcodeDetected}
+            onClose={() => setShowScanner(false)}
+          />
+        </Suspense>
       )}
     </div>
   );

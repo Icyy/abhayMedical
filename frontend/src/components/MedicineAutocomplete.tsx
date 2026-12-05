@@ -7,9 +7,10 @@ import { PlusCircle } from "lucide-react"
 interface MedicineAutocompleteProps {
   onSelect: (medicine: Medicine) => void
   onCreateNew?: (query: string) => void // NEW PROP
+  onBarcodeScan?: (barcode: string) => void
 }
 
-const MedicineAutocomplete = ({ onSelect, onCreateNew }: MedicineAutocompleteProps) => {
+const MedicineAutocomplete = ({ onSelect, onCreateNew, onBarcodeScan }: MedicineAutocompleteProps) => {
   const medicines = useInventoryStore((state) => state.medicines)
   const loadMedicines = useInventoryStore((state) => (state as any).loadMedicines || (state as any).fetchMedicines)
   
@@ -42,6 +43,15 @@ const MedicineAutocomplete = ({ onSelect, onCreateNew }: MedicineAutocompletePro
   }
 
   const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    // USB barcode scanners type the barcode and press Enter. Treat a long
+    // numeric entry as a barcode lookup instead of a name search.
+    if (e.key === "Enter" && onBarcodeScan && /^\d{8,14}$/.test(query.trim())) {
+      e.preventDefault()
+      onBarcodeScan(query.trim())
+      setShowSuggestions(false)
+      return
+    }
+
     if (!showSuggestions) return
 
     if (suggestions.length === 0 && query.trim() !== "" && onCreateNew) {
